@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--detection-thresh", type=float, default=0.12, help="Object detection threshold (default: 0.12)")
     parser.add_argument("--width", type=int, default=1280, help="Camera width (default: 1280)")
     parser.add_argument("--height", type=int, default=720, help="Camera height (default: 720)")
+    parser.add_argument("--no-gui", action="store_true", help="Run headlessly without opening an OpenCV GUI window")
     args = parser.parse_args()
 
     print("=================================================================")
@@ -232,47 +233,56 @@ def main():
                 saved_timer -= dt
                 cv2.putText(bgr_display, "QUEUED FOR REVIEW!", (w // 2 - 90, h - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 100), 2, cv2.LINE_AA)
 
-            cv2.imshow("EdgeLoop — Live AI Waste Sorter (Widescreen HD)", bgr_display)
+            if not args.no_gui:
+                try:
+                    cv2.imshow("EdgeLoop — Live AI Waste Sorter (Widescreen HD)", bgr_display)
+                    key = cv2.waitKey(1) & 0xFF
+                    if key == ord("q") or key == 27:
+                        break
+                    elif key == ord(" ") and current_objects:
+                        target = current_objects[0]
+                        sample_id = f"manual_flag_{int(time.time())}"
+                        save_dir = Path("data/incoming")
+                        save_dir.mkdir(parents=True, exist_ok=True)
+                        save_path = save_dir / f"{sample_id}.jpg"
+                        if hasattr(target, "crop_image") and target.crop_image is not None:
+                            target.crop_image.save(save_path)
+                        else:
+                            cv2.imwrite(str(save_path), frame)
 
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord("q") or key == 27:
-                break
-            elif key == ord(" ") and current_objects:
-                target = current_objects[0]
-                sample_id = f"manual_flag_{int(time.time())}"
-                save_dir = Path("data/incoming")
-                save_dir.mkdir(parents=True, exist_ok=True)
-                save_path = save_dir / f"{sample_id}.jpg"
-                if hasattr(target, "crop_image") and target.crop_image is not None:
-                    target.crop_image.save(save_path)
-                else:
-                    cv2.imwrite(str(save_path), frame)
-
-                disp_name = getattr(target, "display_label", target.waste_class.title())
-                inf_id = db.log_inference(
-                    sample_id=sample_id,
-                    image_path=str(save_path.resolve()),
-                    predicted_class=target.waste_class,
-                    confidence=target.waste_confidence,
-                    entropy=target.entropy,
-                    latency_ms=result.processing_time_ms,
-                    model_version="champion",
-                    condition=f"manual_flag|{disp_name}"
-                )
-                db.add_to_selection_queue(
-                    inference_id=inf_id,
-                    sample_id=sample_id,
-                    image_path=str(save_path.resolve()),
-                    strategy="operator_manual",
-                    upload_reason=f"manual_flag|{disp_name}",
-                    entropy=target.entropy
-                )
-                saved_timer = 2.0
-                print(f"🚩 [QUEUE] Manually queued #{target.track_id} ({disp_name}) for Human Review!")
-                print(f"🚩 Queued sample {sample_id} for human verification!")
+                        disp_name = getattr(target, "display_label", target.waste_class.title())
+                        inf_id = db.log_inference(
+                            sample_id=sample_id,
+                            image_path=str(save_path.resolve()),
+                            predicted_class=target.waste_class,
+                            confidence=target.waste_confidence,
+                            entropy=target.entropy,
+                            latency_ms=result.processing_time_ms,
+                            model_version="champion",
+                            condition=f"manual_flag|{disp_name}"
+                        )
+                        db.add_to_selection_queue(
+                            inference_id=inf_id,
+                            sample_id=sample_id,
+                            image_path=str(save_path.resolve()),
+                            strategy="operator_manual",
+                            upload_reason=f"manual_flag|{disp_name}",
+                            entropy=target.entropy
+                        )
+                        saved_timer = 2.0
+                        print(f"🚩 [QUEUE] Manually queued #{target.track_id} ({disp_name}) for Human Review!")
+                        print(f"🚩 Queued sample {sample_id} for human verification!")
+                except Exception:
+                    pass
+            else:
+                time.sleep(0.01)
     finally:
         cap.release()
-        cv2.destroyAllWindows()
+        if not args.no_gui:
+            try:
+                cv2.destroyAllWindows()
+            except Exception:
+                pass
         # Mark inactive in sync payload
         try:
             status_final = sync_dir / "status.json"

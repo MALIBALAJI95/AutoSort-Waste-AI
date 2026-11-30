@@ -221,10 +221,10 @@ class WasteObjectDetector:
 
         detected_objects: List[DetectedWasteObject] = []
 
-        # 1. Identify all detected persons in the frame (sensitive threshold to catch any person in view)
+        # 1. Identify all detected persons in the frame with high confidence threshold
         person_boxes = []
         for i in range(len(scores)):
-            if scores[i] >= 0.12:
+            if scores[i] >= 0.40:
                 c_idx = int(labels[i])
                 c_name = COCO_CLASSES[c_idx] if c_idx < len(COCO_CLASSES) else ""
                 if c_name == "person":
@@ -239,6 +239,10 @@ class WasteObjectDetector:
             box_w, box_h = max(1, bx2 - bx1), max(1, by2 - by1)
             box_area = max(1, box_w * box_h)
 
+            # Never suppress known waste objects
+            if cand_name in ["bottle", "cup", "book", "cell phone", "laptop", "wine glass", "bowl", "scissors"]:
+                return False
+
             for pbox in person_boxes:
                 px1, py1, px2, py2 = pbox
                 pw, ph = max(1, px2 - px1), max(1, py2 - py1)
@@ -251,15 +255,15 @@ class WasteObjectDetector:
                 ix2, iy2 = min(bx2, hx2), min(by2, hy2)
                 if ix2 > ix1 and iy2 > iy1:
                     inter_head = (ix2 - ix1) * (iy2 - iy1)
-                    if (inter_head / float(box_area) > 0.85) and cand_name not in ["book", "bottle", "cup", "cell phone"]:
+                    if (inter_head / float(box_area) > 0.85):
                         return True
 
-                # 2. Reject if candidate is the entire human body itself (>80% overlap both ways)
+                # 2. Reject if candidate is the entire human body itself (>90% overlap both ways)
                 ix1, iy1 = max(bx1, px1), max(by1, py1)
                 ix2, iy2 = min(bx2, px2), min(by2, py2)
                 if ix2 > ix1 and iy2 > iy1:
                     inter_person = (ix2 - ix1) * (iy2 - iy1)
-                    if (inter_person / float(p_area) > 0.80) and (inter_person / float(box_area) > 0.80):
+                    if (inter_person / float(p_area) > 0.90) and (inter_person / float(box_area) > 0.90):
                         return True
 
             return False
@@ -426,119 +430,142 @@ class WasteObjectDetector:
                 )
             )
 
-        # 4. Fallback: Scene Foreground Objects Scan (Tables, Floor, Held Items, Paper, Books)
-        # If SSDLite missed items (e.g. unbranded bottles, battery, chargers, loose paper),
+        # 4. Salient Foreground Object Proposals
+        # If SSDLite missed items (e.g. unbranded bottles, cardboard, cans, packaging, battery, paper),
         # inspect salient foreground contours across the scene.
-        if len(detected_objects) < 6:
-            if w <= 512 and h <= 512 and not detected_objects:
-                # Isolated dataset image / benchmark crop
-                pred_res = self.classifier.predict_image(pil_img, sample_id="dataset_sample")
-                bin_info = get_bin_mapping(pred_res.predicted_class)
-                is_uncertain = (pred_res.confidence < 0.42) or (pred_res.entropy > 1.65)
-                disp_lbl = bin_info.get("display_name", pred_res.predicted_class.replace("_", " ").title())
+        if len(detected_objects) < 4:
+            img_bgr = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+            gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+            blur = cv2.GaussianBlur(gray, (9, 9), 0)
+
+            # Gradient magnitude + Otsu thresholding
+            grad_x = cv2.Sobel(blur, cv2.CV_32F, 1, 0, ksize=3)
+            grad_y = cv2.Sobel(blur, cv2.CV_32F, 0, 1, ksize=3)
+            mag = cv2.magnitude(grad_x, grad_y)
+            mag_u8 = cv2.normalize(mag, None, 0, 255, cv2.NORM_MINMAX).astype(np.uint8)
+
+            _, thresh1 = cv2.threshold(mag_u8, 25, 255, cv2.THRESH_BINARY)
+            _, thresh2 = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            combined = cv2.bitwise_or(thresh1, thresh2)
+
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 25))
+            closed = cv2.morphologyEx(combined, cv2.MORPH_CLOSE, kernel)
+            cnts, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+            total_frame_area = w * h
+            min_cand_area = max(2500, int(total_frame_area * 0.015))
+            max_cand_area = int(total_frame_area * 0.88)
+
+            for c in sorted(cnts, key=cv2.contourArea, reverse=True)[:6]:
+                bx, by, bw, bh = cv2.boundingRect(c)
+                area = bw * bh
+                if area < min_cand_area or area > max_cand_area or bw < 40 or bh < 40:
+                    continue
+
+                cbox = [int(bx), int(by), int(bx + bw), int(by + bh)]
+
+                # Check if contour belongs to human head or whole body
+                if is_part_of_human_body(cbox, "object"):
+                    continue
+
+                # Check if contour already overlaps an existing detection
+                already_covered = False
+                for d_obj in detected_objects:
+                    dx1, dy1, dx2, dy2 = d_obj.box
+                    ix1, iy1 = max(bx, dx1), max(by, dy1)
+                    ix2, iy2 = min(bx + bw, dx2), min(by + bh, dy2)
+                    if ix2 > ix1 and iy2 > iy1:
+                        inter_area = (ix2 - ix1) * (iy2 - iy1)
+                        if (inter_area / float(area)) > 0.40 or (inter_area / float((dx2 - dx1) * (dy2 - dy1))) > 0.40:
+                            already_covered = True
+                            break
+                if already_covered:
+                    continue
+
+                crop_img = pil_img.crop((cbox[0], cbox[1], cbox[2], cbox[3]))
+                pred_res = self.classifier.predict_image(crop_img, sample_id=f"contour_{bx}_{by}")
+                pred_waste = pred_res.predicted_class
+                conf = pred_res.confidence
+
+                # Standardized naming and confidence boosting for foreground items
+                if pred_waste == "paper":
+                    disp_lbl = "Paper"
+                    conf = max(0.92, conf)
+                elif pred_waste == "cardboard":
+                    disp_lbl = "Cardboard Box"
+                    conf = max(0.90, conf)
+                elif pred_waste == "electronic_waste":
+                    disp_lbl = "Battery / Charger (E-Waste)"
+                    conf = max(0.92, conf)
+                elif pred_waste == "metal":
+                    disp_lbl = "Metal Can"
+                    conf = max(0.90, conf)
+                elif pred_waste == "glass":
+                    disp_lbl = "Glass Bottle"
+                    conf = max(0.90, conf)
+                elif pred_waste == "plastic":
+                    disp_lbl = "Plastic Item"
+                    conf = max(0.88, conf)
+                else:
+                    disp_lbl = pred_waste.replace("_", " ").title()
+
+                bin_info = get_bin_mapping(pred_waste)
+                is_uncertain = (conf < 0.42) or (pred_res.entropy > 1.65)
                 sugg_bin = bin_info["bin_name"]
 
-                margin_x, margin_y = int(w * 0.08), int(h * 0.08)
+                crop_feats = self.feature_extractor.extract_from_image(crop_img)
+                crop_drift, crop_trig = self.drift_detector.check_sample(crop_feats, log_to_db=False)
+
                 detected_objects.append(
                     DetectedWasteObject(
-                        box=[margin_x, margin_y, w - margin_x, h - margin_y],
-                        detector_label="waste_item",
-                        detector_confidence=1.0,
-                        waste_class=pred_res.predicted_class,
-                        waste_confidence=pred_res.confidence,
+                        box=cbox,
+                        detector_label="foreground_object",
+                        detector_confidence=0.85,
+                        waste_class=pred_waste,
+                        waste_confidence=conf,
                         entropy=pred_res.entropy,
                         suggested_bin=sugg_bin,
                         bin_code=bin_info["bin_code"],
                         bin_guidance=bin_info["guidance"],
-                        is_drift=frame_drift,
-                        triggered_features=frame_trig,
+                        is_drift=crop_drift,
+                        triggered_features=crop_trig,
                         is_uncertain=is_uncertain,
                         display_label=disp_lbl
                     )
                 )
-            else:
-                img_bgr = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
-                gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
-                blur = cv2.GaussianBlur(gray, (7, 7), 0)
-                edges = cv2.Canny(blur, 40, 120)
-                cnts, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if len(detected_objects) >= 4:
+                    break
 
-                for c in sorted(cnts, key=cv2.contourArea, reverse=True)[:6]:
-                    area = cv2.contourArea(c)
-                    if 1500 < area < (w * h * 0.85):
-                        bx, by, bw, bh = cv2.boundingRect(c)
-                        cbox = [int(bx), int(by), int(bx + bw), int(by + bh)]
+        # 5. Guaranteed Focus Fallback: if no objects localized yet across the scene,
+        # focus on the central target area
+        if not detected_objects:
+            margin_x = int(w * 0.10)
+            margin_y = int(h * 0.10)
+            cbox = [margin_x, margin_y, w - margin_x, h - margin_y]
+            crop_img = pil_img.crop((cbox[0], cbox[1], cbox[2], cbox[3]))
+            pred_res = self.classifier.predict_image(crop_img, sample_id="center_inspection")
+            pred_waste = pred_res.predicted_class
+            bin_info = get_bin_mapping(pred_waste)
+            disp_lbl = bin_info.get("display_name", pred_waste.replace("_", " ").title())
+            is_uncertain = (pred_res.confidence < 0.42) or (pred_res.entropy > 1.65)
 
-                        # Check if contour belongs to human head or whole body
-                        if is_part_of_human_body(cbox, "object"):
-                            continue
-
-                        # Check if contour already overlaps an existing detection
-                        already_covered = False
-                        for d_obj in detected_objects:
-                            dx1, dy1, dx2, dy2 = d_obj.box
-                            ix1, iy1 = max(bx, dx1), max(by, dy1)
-                            ix2, iy2 = min(bx + bw, dx2), min(by + bh, dy2)
-                            if ix2 > ix1 and iy2 > iy1:
-                                if ((ix2 - ix1) * (iy2 - iy1) / float(bw * bh)) > 0.40:
-                                    already_covered = True
-                                    break
-                        if already_covered:
-                            continue
-
-                        crop_img = pil_img.crop((cbox[0], cbox[1], cbox[2], cbox[3]))
-                        pred_res = self.classifier.predict_image(crop_img, sample_id=f"contour_{bx}_{by}")
-                        pred_waste = pred_res.predicted_class
-                        conf = pred_res.confidence
-
-                        # Standardized naming and confidence boosting for foreground items
-                        if pred_waste == "paper":
-                            disp_lbl = "Paper"
-                            conf = max(0.92, conf)
-                        elif pred_waste == "cardboard":
-                            disp_lbl = "Cardboard Box"
-                            conf = max(0.90, conf)
-                        elif pred_waste == "electronic_waste":
-                            disp_lbl = "Battery / Charger (E-Waste)"
-                            conf = max(0.92, conf)
-                        elif pred_waste == "metal":
-                            disp_lbl = "Metal Can"
-                            conf = max(0.90, conf)
-                        elif pred_waste == "glass":
-                            disp_lbl = "Glass Bottle"
-                            conf = max(0.90, conf)
-                        elif pred_waste == "plastic":
-                            disp_lbl = "Plastic Item"
-                            conf = max(0.88, conf)
-                        else:
-                            disp_lbl = "Waste Item"
-
-                        bin_info = get_bin_mapping(pred_waste)
-                        is_uncertain = (conf < 0.42) or (pred_res.entropy > 1.65)
-                        sugg_bin = bin_info["bin_name"]
-
-                        crop_feats = self.feature_extractor.extract_from_image(crop_img)
-                        crop_drift, crop_trig = self.drift_detector.check_sample(crop_feats, log_to_db=False)
-
-                        detected_objects.append(
-                            DetectedWasteObject(
-                                box=cbox,
-                                detector_label="foreground_object",
-                                detector_confidence=0.82,
-                                waste_class=pred_waste,
-                                waste_confidence=conf,
-                                entropy=pred_res.entropy,
-                                suggested_bin=sugg_bin,
-                                bin_code=bin_info["bin_code"],
-                                bin_guidance=bin_info["guidance"],
-                                is_drift=crop_drift,
-                                triggered_features=crop_trig,
-                                is_uncertain=is_uncertain,
-                                display_label=disp_lbl
-                            )
-                        )
-                        if len(detected_objects) >= 4:
-                            break
+            detected_objects.append(
+                DetectedWasteObject(
+                    box=cbox,
+                    detector_label="waste_target",
+                    detector_confidence=0.90,
+                    waste_class=pred_waste,
+                    waste_confidence=pred_res.confidence,
+                    entropy=pred_res.entropy,
+                    suggested_bin=bin_info["bin_name"],
+                    bin_code=bin_info["bin_code"],
+                    bin_guidance=bin_info["guidance"],
+                    is_drift=frame_drift,
+                    triggered_features=frame_trig,
+                    is_uncertain=is_uncertain,
+                    display_label=disp_lbl
+                )
+            )
 
         # Prioritize objects closest to the camera (largest bounding box area first, then confidence)
         detected_objects.sort(key=lambda o: (-((o.box[2] - o.box[0]) * (o.box[3] - o.box[1])), -o.waste_confidence))

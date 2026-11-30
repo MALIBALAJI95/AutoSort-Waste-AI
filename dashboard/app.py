@@ -543,10 +543,33 @@ elif selected_tab == "🎯 Live Detection & Sorting":
 
     # Top KPI Metrics Row
     curr_res: Optional[DetectionFrameResult] = st.session_state.last_detection_result
-    now_detected = curr_res.total_objects if curr_res else 0
-    now_class = curr_res.dominant_class.upper() if (curr_res and curr_res.dominant_class) else "READY"
-    now_bin = curr_res.dominant_bin.split(" (")[0] if (curr_res and curr_res.dominant_bin) else "Awaiting Input"
-    now_lat = f"{curr_res.processing_time_ms:.1f} ms" if curr_res else "—"
+
+    # Sync live stats from Terminal Stream in Mode 1
+    status_file = Path("data/live_stream/status.json")
+    if st.session_state.cam_input_mode == "📡 Mode 1: Terminal Live Camera (Real-Time Sync)" and status_file.exists():
+        try:
+            with open(status_file) as sf:
+                s_stat = json.load(sf)
+            if s_stat.get("active") and (time.time() - s_stat.get("timestamp", 0) < 6.0):
+                now_detected = s_stat.get("total_objects", 0)
+                now_class = s_stat.get("dominant_class", "READY").upper() if s_stat.get("dominant_class") else "READY"
+                now_bin = s_stat.get("dominant_bin", "Awaiting Input").split(" (")[0] if s_stat.get("dominant_bin") else "Awaiting Input"
+                now_lat = f"{s_stat.get('processing_time_ms', 25.0):.1f} ms"
+            else:
+                now_detected = curr_res.total_objects if curr_res else 0
+                now_class = curr_res.dominant_class.upper() if (curr_res and curr_res.dominant_class) else "READY"
+                now_bin = curr_res.dominant_bin.split(" (")[0] if (curr_res and curr_res.dominant_bin) else "Awaiting Input"
+                now_lat = f"{curr_res.processing_time_ms:.1f} ms" if curr_res else "—"
+        except Exception:
+            now_detected = curr_res.total_objects if curr_res else 0
+            now_class = curr_res.dominant_class.upper() if (curr_res and curr_res.dominant_class) else "READY"
+            now_bin = curr_res.dominant_bin.split(" (")[0] if (curr_res and curr_res.dominant_bin) else "Awaiting Input"
+            now_lat = f"{curr_res.processing_time_ms:.1f} ms" if curr_res else "—"
+    else:
+        now_detected = curr_res.total_objects if curr_res else 0
+        now_class = curr_res.dominant_class.upper() if (curr_res and curr_res.dominant_class) else "READY"
+        now_bin = curr_res.dominant_bin.split(" (")[0] if (curr_res and curr_res.dominant_bin) else "Awaiting Input"
+        now_lat = f"{curr_res.processing_time_ms:.1f} ms" if curr_res else "—"
 
     col_m1, col_m2, col_m3, col_m4, col_m5 = st.columns(5)
     with col_m1:
@@ -698,9 +721,10 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                             except Exception:
                                 pass
 
-                        # Populate session tracks for Human Review
+                        # Populate session tracks and latest detection result for Human Review
                         if s_info.get("objects"):
                             recovered = []
+                            res_objs = []
                             for o in s_info["objects"]:
                                 tid = o.get("track_id", 1)
                                 crop_f = crops_dir / f"crop_{tid}.jpg"
@@ -726,7 +750,30 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                                         display_label=o.get("display_label", o.get("waste_class", "").title())
                                     )
                                 )
+                                res_objs.append(
+                                    DetectedWasteObject(
+                                        box=o.get("box", [0, 0, 100, 100]),
+                                        detector_label=o.get("detector_label", "waste_item"),
+                                        detector_confidence=float(o.get("detector_confidence", 0.9)),
+                                        waste_class=o.get("waste_class", "trash"),
+                                        waste_confidence=float(o.get("waste_confidence", 0.9)),
+                                        entropy=float(o.get("entropy", 0.2)),
+                                        suggested_bin=o.get("suggested_bin", "General Waste"),
+                                        bin_code=o.get("bin_code", "TRASH"),
+                                        bin_guidance=o.get("bin_guidance", ""),
+                                        is_uncertain=o.get("is_uncertain", False),
+                                        display_label=o.get("display_label", o.get("waste_class", "").title())
+                                    )
+                                )
                             st.session_state.session_unique_objects = recovered
+                            st.session_state.last_detection_result = DetectionFrameResult(
+                                objects=res_objs,
+                                total_objects=len(res_objs),
+                                dominant_class=s_info.get("dominant_class"),
+                                dominant_bin=s_info.get("dominant_bin"),
+                                frame_drift=False,
+                                processing_time_ms=float(s_info.get("processing_time_ms", 25.0))
+                            )
 
                         time.sleep(0.04)
                 except Exception:
@@ -753,7 +800,7 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                 with col_run_cam:
                     if st.button("▶️ Launch Live Camera in Background", type="primary", use_container_width=True):
                         try:
-                            subprocess.Popen([sys.executable, str(root_dir / "scripts" / "live_camera.py")])
+                            subprocess.Popen([sys.executable, str(root_dir / "scripts" / "live_camera.py"), "--no-gui"])
                             time.sleep(1.0)
                             st.session_state.camera_active = True
                             st.success("Launched scripts/live_camera.py! Connecting to live video stream...")
@@ -1105,6 +1152,9 @@ elif selected_tab == "👥 Human Review & Active Learning":
             if st.button("📥 Load Sample Unlabeled Edge Stream Batch (5 Items)", key="load_sample_batch_btn"):
                 sample_p = Path("research/edgeloop/corrupted_edge/low_light")
                 sample_files = sorted(list(sample_p.glob("*.jpg")))[:5]
+                if not sample_files:
+                    sample_files = list(Path("tests/fixtures").glob("*.jpg")) + list(Path("data").glob("**/*.jpg"))
+                    sample_files = sample_files[:5]
                 save_dir = Path("data/incoming")
                 save_dir.mkdir(parents=True, exist_ok=True)
                 for idx, sf in enumerate(sample_files):
@@ -1285,11 +1335,20 @@ elif selected_tab == "👥 Human Review & Active Learning":
                     progress_bar.progress(1.0)
                     status_text.success(f"Candidate '{cand_name}' fine-tuned successfully! Evaluating vs Champion...")
 
-                    comp = reg.evaluate_candidate(
-                        candidate_version=cand_name,
-                        eval_manifest_path="research/edgeloop/dataset_manifest.csv",
-                        max_samples=100
-                    )
+                    eval_manifest = "research/edgeloop/dataset_manifest.csv"
+                    try:
+                        comp = reg.evaluate_candidate(
+                            candidate_version=cand_name,
+                            eval_manifest_path=eval_manifest,
+                            max_samples=100
+                        )
+                    except Exception:
+                        ds_info = rev_svc.export_dataset_version("Auto-evaluation holdout set")
+                        comp = reg.evaluate_candidate(
+                            candidate_version=cand_name,
+                            eval_manifest_path=ds_info.manifest_path,
+                            max_samples=100
+                        )
                     st.session_state.retraining_comparison = comp
                     st.rerun()
                 except Exception as e:
@@ -1441,9 +1500,13 @@ elif selected_tab == "👥 Human Review & Active Learning":
                                 learning_rate=5e-5
                             )
                             reg.register_candidate(version=new_cand_name, checkpoint_path=save_p)
-                            comp_clean = reg.compare_candidate_to_champion(
+                            eval_manifest = root_dir / "research" / "edgeloop" / "benchmarks" / "clean_holdout_benchmark.csv"
+                            if not eval_manifest.exists():
+                                ds_info = rev_svc.export_dataset_version("Auto-clean holdout set")
+                                eval_manifest = Path(ds_info.manifest_path)
+                            comp_clean = reg.evaluate_candidate(
                                 candidate_version=new_cand_name,
-                                eval_manifest_path=root_dir / "research" / "edgeloop" / "benchmarks" / "clean_holdout_benchmark.csv",
+                                eval_manifest_path=eval_manifest,
                                 max_samples=100
                             )
                             st.session_state.retraining_comparison = comp_clean
