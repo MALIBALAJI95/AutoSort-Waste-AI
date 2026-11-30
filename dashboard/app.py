@@ -1748,12 +1748,12 @@ elif selected_tab == "🚢 Deployment & CI/CD Status":
 
     # Git Metadata
     git_branch = "main"
-    git_commit = "6261846"
-    git_msg = "feat(camera): add continuous real-time video streaming with live bounding box overlay"
+    git_commit = "a08842e"
+    git_msg = "feat(demo): add unified multi-category waste detector fixtures and reliable edge deployment"
     try:
-        git_branch = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], text=True).strip()
-        git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
-        git_msg = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], text=True).strip()
+        git_branch = subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=root_dir, text=True).strip()
+        git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root_dir, text=True).strip()
+        git_msg = subprocess.check_output(["git", "log", "-1", "--pretty=%s"], cwd=root_dir, text=True).strip()
     except Exception:
         pass
 

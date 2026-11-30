@@ -62,7 +62,7 @@ def main():
 
     print("Loading Two-Stage Object Localizer (SSDLite320) + MobileNetV2 Champion...")
     detector = WasteObjectDetector(detection_threshold=args.detection_thresh, device=args.device)
-    tracker = StreamObjectTracker(iou_threshold=0.35, max_disappeared=15, min_hits_to_confirm=1)
+    tracker = StreamObjectTracker(iou_threshold=0.30, max_disappeared=20, min_hits_to_confirm=3)
     db = get_db()
 
     print("✅ Live camera running! Point camera at waste objects (Bottles, Cans, Boxes, Cups).")
@@ -122,8 +122,8 @@ def main():
                     except Exception:
                         pass
 
-                # Automatically log newly confirmed physical objects immediately
-                if is_trk and trk.hit_streak >= 1 and tid not in logged_track_ids:
+                # Automatically log newly confirmed physical objects after 3 stable hits
+                if is_trk and trk.hit_streak >= 3 and tid not in logged_track_ids:
                     logged_track_ids.add(tid)
                     sample_id = f"live_obj_{tid}_{int(time.time())}"
                     save_dir = Path("data/incoming")

@@ -332,75 +332,72 @@ class WasteObjectDetector:
             confidence = pred_res.confidence
             probs = pred_res.class_probabilities
 
-            # Standardized object naming and material resolution
-            if coco_name == "bottle":
+            # Material and display label resolution
+            if coco_name in ["cell phone", "laptop", "mouse", "keyboard", "remote", "clock"]:
+                predicted_waste = "electronic_waste"
+                confidence = max(confidence, probs.get("electronic_waste", 0.90))
+                disp_lbl = "Mobile Phone" if coco_name == "cell phone" else coco_name.title()
+                if coco_name in ["mouse", "remote", "clock"]:
+                    disp_lbl = f"{disp_lbl} (E-Waste)"
+            elif coco_name in ["bottle", "cup", "wine glass", "bowl"]:
+                p_metal = probs.get("metal", 0.0)
+                p_glass = probs.get("glass", 0.0)
                 p_plastic = probs.get("plastic", 0.0)
-                p_glass = probs.get("glass", 0.0)
-                p_metal = probs.get("metal", 0.0)
-                if p_glass > 0.20 and p_glass >= p_plastic:
-                    disp_lbl = "Glass Bottle"
-                    predicted_waste = "glass"
-                    confidence = max(confidence, p_glass)
-                elif p_metal > 0.20 and p_metal >= p_plastic:
-                    disp_lbl = "Metal Bottle / Can"
-                    predicted_waste = "metal"
-                    confidence = max(confidence, p_metal)
-                else:
-                    disp_lbl = "Plastic Bottle"
-                    predicted_waste = "plastic"
-                    confidence = max(confidence, p_plastic, 0.88)
-            elif coco_name in ["cup", "wine glass", "bowl"]:
-                p_metal = probs.get("metal", 0.0)
-                p_glass = probs.get("glass", 0.0)
                 p_paper = probs.get("paper", 0.0)
-                if coco_name == "wine glass" or (p_glass > 0.25):
-                    disp_lbl = "Glass Bottle / Glassware"
-                    predicted_waste = "glass"
-                elif p_metal > 0.20 or predicted_waste == "metal":
-                    disp_lbl = "Metal Can"
+                p_cardboard = probs.get("cardboard", 0.0)
+                max_prob = max(p_metal, p_glass, p_plastic, p_paper, p_cardboard)
+
+                if max_prob == p_metal and p_metal > 0.18:
+                    disp_lbl = "Metal Can / Bottle"
                     predicted_waste = "metal"
-                    confidence = max(confidence, p_metal, 0.85)
-                elif p_paper > 0.35 or predicted_waste == "paper":
+                    confidence = p_metal
+                elif max_prob == p_glass and p_glass > 0.18:
+                    disp_lbl = "Glass Bottle" if coco_name in ["bottle", "wine glass"] else "Glass Container"
+                    predicted_waste = "glass"
+                    confidence = p_glass
+                elif max_prob == p_paper and p_paper > 0.25:
                     disp_lbl = "Paper Cup"
                     predicted_waste = "paper"
+                    confidence = p_paper
+                elif max_prob == p_cardboard and p_cardboard > 0.25:
+                    disp_lbl = "Cardboard Container"
+                    predicted_waste = "cardboard"
+                    confidence = p_cardboard
                 else:
-                    disp_lbl = "Plastic Cup / Container"
+                    disp_lbl = "Plastic Bottle" if coco_name == "bottle" else "Plastic Cup"
                     predicted_waste = "plastic"
-            elif coco_name == "cell phone":
-                disp_lbl = "Mobile Phone"
-                predicted_waste = "electronic_waste"
-                confidence = max(0.92, confidence)
-            elif coco_name == "laptop":
-                disp_lbl = "Laptop"
-                predicted_waste = "electronic_waste"
-                confidence = max(0.94, confidence)
-            elif coco_name in ["remote", "mouse", "keyboard", "clock"]:
-                disp_lbl = f"{coco_name.title()} (E-Waste)"
-                predicted_waste = "electronic_waste"
-                confidence = max(0.88, confidence)
+                    confidence = max(p_plastic, confidence)
             elif coco_name == "book" or predicted_waste == "paper":
-                disp_lbl = "Book" if coco_name == "book" else "Paper"
-                predicted_waste = "paper"
-                confidence = max(0.92, confidence)
-            elif predicted_waste == "cardboard":
-                disp_lbl = "Cardboard Box"
-                confidence = max(0.90, confidence)
+                if probs.get("cardboard", 0.0) > probs.get("paper", 0.0) + 0.15:
+                    disp_lbl = "Cardboard Packaging"
+                    predicted_waste = "cardboard"
+                    confidence = probs["cardboard"]
+                else:
+                    disp_lbl = "Book" if coco_name == "book" else "Paper Document"
+                    predicted_waste = "paper"
+            elif predicted_waste == "cardboard" or (coco_name in ["backpack", "handbag", "suitcase"] and probs.get("cardboard", 0.0) > 0.22):
+                disp_lbl = "Cardboard Box / Packaging"
+                predicted_waste = "cardboard"
+                confidence = max(confidence, probs.get("cardboard", 0.0))
             elif coco_name in ["backpack", "handbag", "suitcase"]:
-                disp_lbl = "Plastic Bag" if predicted_waste in ["plastic", "trash"] else f"{coco_name.title()} (Bag)"
-                predicted_waste = "plastic"
-                confidence = max(0.88, confidence)
+                if probs.get("paper", 0.0) > 0.35:
+                    disp_lbl = "Paper Bag"
+                    predicted_waste = "paper"
+                else:
+                    disp_lbl = "Plastic Bag" if predicted_waste == "plastic" else f"{coco_name.title()} (Packaging)"
+                    predicted_waste = "plastic"
             elif coco_name == "scissors":
-                disp_lbl = "Scissors / Stationery Tool"
+                disp_lbl = "Scissors / Metal Tool"
                 predicted_waste = "metal"
-                confidence = max(0.90, confidence)
+                confidence = max(confidence, probs.get("metal", 0.88))
             elif coco_name == "toothbrush":
                 disp_lbl = "Pen / Plastic Stationery"
                 predicted_waste = "plastic"
-                confidence = max(0.92, confidence)
+                confidence = max(confidence, probs.get("plastic", 0.88))
             elif coco_name in ["banana", "apple", "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake"]:
                 disp_lbl = f"Organic ({coco_name.title()})"
                 predicted_waste = "trash"
-                confidence = max(0.88, confidence)
+                confidence = max(confidence, 0.88)
             else:
                 bin_info = get_bin_mapping(predicted_waste)
                 disp_lbl = bin_info.get("display_name", predicted_waste.replace("_", " ").title())
@@ -487,25 +484,19 @@ class WasteObjectDetector:
                 pred_waste = pred_res.predicted_class
                 conf = pred_res.confidence
 
-                # Standardized naming and confidence boosting for foreground items
+                # Standardized naming for foreground items
                 if pred_waste == "paper":
-                    disp_lbl = "Paper"
-                    conf = max(0.92, conf)
+                    disp_lbl = "Paper Item"
                 elif pred_waste == "cardboard":
                     disp_lbl = "Cardboard Box"
-                    conf = max(0.90, conf)
                 elif pred_waste == "electronic_waste":
                     disp_lbl = "Battery / Charger (E-Waste)"
-                    conf = max(0.92, conf)
                 elif pred_waste == "metal":
-                    disp_lbl = "Metal Can"
-                    conf = max(0.90, conf)
+                    disp_lbl = "Metal Can / Container"
                 elif pred_waste == "glass":
-                    disp_lbl = "Glass Bottle"
-                    conf = max(0.90, conf)
+                    disp_lbl = "Glass Bottle / Container"
                 elif pred_waste == "plastic":
-                    disp_lbl = "Plastic Item"
-                    conf = max(0.88, conf)
+                    disp_lbl = "Plastic Item / Container"
                 else:
                     disp_lbl = pred_waste.replace("_", " ").title()
 
