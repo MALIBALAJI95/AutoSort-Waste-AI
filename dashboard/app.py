@@ -367,6 +367,11 @@ champ_f1 = f"{champion.macro_f1:.4f}" if champion and champion.macro_f1 else "0.
 # Session State Initialization
 if "selected_nav" not in st.session_state:
     st.session_state.selected_nav = "🚀 Overview & Quickstart"
+
+def set_nav_page(page_name: str):
+    """Safely switch system navigation tab."""
+    st.session_state.selected_nav = page_name
+
 if "session_tracker" not in st.session_state:
     st.session_state.session_tracker = StreamObjectTracker(iou_threshold=0.35, max_disappeared=15, min_hits_to_confirm=1)
 if "session_unique_objects" not in st.session_state:
@@ -380,7 +385,20 @@ if "retraining_comparison" not in st.session_state:
 if "camera_active" not in st.session_state:
     st.session_state.camera_active = True
 if "cam_input_mode" not in st.session_state:
-    st.session_state.cam_input_mode = "📡 Mode 1: Terminal Live Camera (Real-Time Sync)"
+    # Auto-detect whether terminal live stream is already active
+    _stat_f = Path("data/live_stream/status.json")
+    if _stat_f.exists():
+        try:
+            with open(_stat_f) as _f:
+                _data = json.load(_f)
+            if _data.get("active") and (time.time() - _data.get("timestamp", 0) < 6.0):
+                st.session_state.cam_input_mode = "📡 Mode 1: Terminal Live Camera (Real-Time Sync)"
+            else:
+                st.session_state.cam_input_mode = "📸 Mode 2: Browser Camera & Snapshot (Webcam Direct)"
+        except Exception:
+            st.session_state.cam_input_mode = "📸 Mode 2: Browser Camera & Snapshot (Webcam Direct)"
+    else:
+        st.session_state.cam_input_mode = "📸 Mode 2: Browser Camera & Snapshot (Webcam Direct)"
 
 # Database Status Counts
 with db.get_connection() as conn:
@@ -418,14 +436,13 @@ nav_pages = [
     "🚢 Deployment & CI/CD Status"
 ]
 
-# Ensure valid radio index from session_state
 nav_index = nav_pages.index(st.session_state.selected_nav) if st.session_state.selected_nav in nav_pages else 0
 
 selected_tab = st.sidebar.radio(
     "System Navigation",
     nav_pages,
     index=nav_index,
-    key="nav_radio_select"
+    key=f"nav_radio_{st.session_state.selected_nav}"
 )
 if selected_tab != st.session_state.selected_nav:
     st.session_state.selected_nav = selected_tab
@@ -515,19 +532,19 @@ if selected_tab == "🚀 Overview & Quickstart":
     q1, q2, q3, q4 = st.columns(4)
     with q1:
         if st.button("🎯 Open Live Detection", type="primary", use_container_width=True):
-            st.session_state.selected_nav = "🎯 Live Detection & Sorting"
+            set_nav_page("🎯 Live Detection & Sorting")
             st.rerun()
     with q2:
         if st.button("👥 Open Human Review", use_container_width=True):
-            st.session_state.selected_nav = "👥 Human Review & Active Learning"
+            set_nav_page("👥 Human Review & Active Learning")
             st.rerun()
     with q3:
         if st.button("📊 View Model Benchmarks", use_container_width=True):
-            st.session_state.selected_nav = "📊 Model Performance"
+            set_nav_page("📊 Model Performance")
             st.rerun()
     with q4:
         if st.button("🚢 View CI/CD Deployment", use_container_width=True):
-            st.session_state.selected_nav = "🚢 Deployment & CI/CD Status"
+            set_nav_page("🚢 Deployment & CI/CD Status")
             st.rerun()
 
 
@@ -593,7 +610,7 @@ elif selected_tab == "🎯 Live Detection & Sorting":
         with ctrl_mode_col:
             input_modes = [
                 "📡 Mode 1: Terminal Live Camera (Real-Time Sync)",
-                "📸 Mode 2: Capture Photo (Browser Camera)",
+                "📸 Mode 2: Browser Camera & Snapshot (Webcam Direct)",
                 "📁 Mode 3: Upload Multiple Images (Batch Inspection)"
             ]
             cur_mode_idx = input_modes.index(st.session_state.cam_input_mode) if st.session_state.cam_input_mode in input_modes else 0
@@ -670,7 +687,7 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                         entropy=o.entropy
                     )
 
-                st.session_state.selected_nav = "👥 Human Review & Active Learning"
+                set_nav_page("👥 Human Review & Active Learning")
                 st.rerun()
 
         video_display_slot = st.empty()
@@ -698,86 +715,88 @@ elif selected_tab == "🎯 Live Detection & Sorting":
 
             if is_feed_live and feed_file.exists():
                 try:
-                    while st.session_state.camera_active and st.session_state.selected_nav == "🎯 Live Detection & Sorting":
-                        if not status_file.exists():
-                            break
+                    s_info = status_data
+                    if status_file.exists():
                         try:
                             with open(status_file) as f:
                                 s_info = json.load(f)
-                            if not s_info.get("active") or (time.time() - s_info.get("timestamp", 0) >= 6.0):
-                                break
                         except Exception:
                             s_info = status_data
 
-                        if feed_file.exists():
-                            try:
-                                img_live = Image.open(feed_file)
-                                video_display_slot.image(
-                                    img_live,
-                                    caption=f"🟢 TERMINAL CAMERA SYNCED • {s_info.get('fps', 30.0)} FPS • {s_info.get('total_objects', 0)} item(s) localized • Latency: {s_info.get('processing_time_ms', 25.0)}ms",
-                                    use_container_width=True
-                                )
-                                st.session_state.last_raw_image = img_live
-                            except Exception:
-                                pass
+                    img_live = Image.open(feed_file)
+                    video_display_slot.image(
+                        img_live,
+                        caption=f"🟢 TERMINAL CAMERA SYNCED • {s_info.get('fps', 30.0)} FPS • {s_info.get('total_objects', 0)} item(s) localized • Latency: {s_info.get('processing_time_ms', 25.0)}ms",
+                        use_container_width=True
+                    )
+                    st.session_state.last_raw_image = img_live
 
-                        # Populate session tracks and latest detection result for Human Review
-                        if s_info.get("objects"):
-                            recovered = []
-                            res_objs = []
-                            for o in s_info["objects"]:
-                                tid = o.get("track_id", 1)
-                                crop_f = crops_dir / f"crop_{tid}.jpg"
-                                crop_img = Image.open(crop_f).convert("RGB") if crop_f.exists() else None
-                                recovered.append(
-                                    TrackedWasteObject(
-                                        track_id=tid,
-                                        detector_label=o.get("detector_label", "waste_item"),
-                                        detector_confidence=float(o.get("detector_confidence", 0.9)),
-                                        waste_class=o.get("waste_class", "trash"),
-                                        waste_confidence=float(o.get("waste_confidence", 0.9)),
-                                        entropy=float(o.get("entropy", 0.2)),
-                                        suggested_bin=o.get("suggested_bin", "General Waste"),
-                                        bin_code=o.get("bin_code", "TRASH"),
-                                        bin_guidance=o.get("bin_guidance", ""),
-                                        box=o.get("box", [0, 0, 100, 100]),
-                                        crop_image=crop_img,
-                                        first_seen_timestamp=time.time(),
-                                        last_seen_timestamp=time.time(),
-                                        hit_streak=2,
-                                        disappeared_frames=0,
-                                        is_uncertain=o.get("is_uncertain", False),
-                                        display_label=o.get("display_label", o.get("waste_class", "").title())
-                                    )
+                    # Populate session tracks and latest detection result for Human Review
+                    if s_info.get("objects"):
+                        recovered = []
+                        res_objs = []
+                        for o in s_info["objects"]:
+                            tid = o.get("track_id", 1)
+                            crop_f = crops_dir / f"crop_{tid}.jpg"
+                            crop_img = Image.open(crop_f).convert("RGB") if crop_f.exists() else None
+                            recovered.append(
+                                TrackedWasteObject(
+                                    track_id=tid,
+                                    detector_label=o.get("detector_label", "waste_item"),
+                                    detector_confidence=float(o.get("detector_confidence", 0.9)),
+                                    waste_class=o.get("waste_class", "trash"),
+                                    waste_confidence=float(o.get("waste_confidence", 0.9)),
+                                    entropy=float(o.get("entropy", 0.2)),
+                                    suggested_bin=o.get("suggested_bin", "General Waste"),
+                                    bin_code=o.get("bin_code", "TRASH"),
+                                    bin_guidance=o.get("bin_guidance", ""),
+                                    box=o.get("box", [0, 0, 100, 100]),
+                                    crop_image=crop_img,
+                                    first_seen_timestamp=time.time(),
+                                    last_seen_timestamp=time.time(),
+                                    hit_streak=2,
+                                    disappeared_frames=0,
+                                    is_uncertain=o.get("is_uncertain", False),
+                                    display_label=o.get("display_label", o.get("waste_class", "").title())
                                 )
-                                res_objs.append(
-                                    DetectedWasteObject(
-                                        box=o.get("box", [0, 0, 100, 100]),
-                                        detector_label=o.get("detector_label", "waste_item"),
-                                        detector_confidence=float(o.get("detector_confidence", 0.9)),
-                                        waste_class=o.get("waste_class", "trash"),
-                                        waste_confidence=float(o.get("waste_confidence", 0.9)),
-                                        entropy=float(o.get("entropy", 0.2)),
-                                        suggested_bin=o.get("suggested_bin", "General Waste"),
-                                        bin_code=o.get("bin_code", "TRASH"),
-                                        bin_guidance=o.get("bin_guidance", ""),
-                                        is_uncertain=o.get("is_uncertain", False),
-                                        display_label=o.get("display_label", o.get("waste_class", "").title())
-                                    )
-                                )
-                            st.session_state.session_unique_objects = recovered
-                            st.session_state.last_detection_result = DetectionFrameResult(
-                                objects=res_objs,
-                                total_objects=len(res_objs),
-                                dominant_class=s_info.get("dominant_class"),
-                                dominant_bin=s_info.get("dominant_bin"),
-                                frame_drift=False,
-                                processing_time_ms=float(s_info.get("processing_time_ms", 25.0))
                             )
-
-                        time.sleep(0.04)
+                            res_objs.append(
+                                DetectedWasteObject(
+                                    box=o.get("box", [0, 0, 100, 100]),
+                                    detector_label=o.get("detector_label", "waste_item"),
+                                    detector_confidence=float(o.get("detector_confidence", 0.9)),
+                                    waste_class=o.get("waste_class", "trash"),
+                                    waste_confidence=float(o.get("waste_confidence", 0.9)),
+                                    entropy=float(o.get("entropy", 0.2)),
+                                    suggested_bin=o.get("suggested_bin", "General Waste"),
+                                    bin_code=o.get("bin_code", "TRASH"),
+                                    bin_guidance=o.get("bin_guidance", ""),
+                                    is_uncertain=o.get("is_uncertain", False),
+                                    display_label=o.get("display_label", o.get("waste_class", "").title())
+                                )
+                            )
+                        st.session_state.session_unique_objects = recovered
+                        st.session_state.last_detection_result = DetectionFrameResult(
+                            objects=res_objs,
+                            total_objects=len(res_objs),
+                            dominant_class=s_info.get("dominant_class"),
+                            dominant_bin=s_info.get("dominant_bin"),
+                            frame_drift=False,
+                            processing_time_ms=float(s_info.get("processing_time_ms", 25.0))
+                        )
                 except Exception:
                     pass
+
+                col_sync1, col_sync2 = st.columns([1.2, 1.0])
+                with col_sync1:
+                    live_sync_toggle = st.toggle("🟢 Real-Time Stream Sync", value=True, key="live_sync_toggle")
+                with col_sync2:
+                    if st.button("🔄 Refresh Video Feed Now", use_container_width=True):
+                        st.rerun()
+
+                if live_sync_toggle:
+                    time.sleep(0.5)
+                    st.rerun()
             else:
                 status_alert_slot.markdown("""
                 <div style="background: linear-gradient(145deg, #161b22 0%, #1e2632 100%); border: 1px solid #388bfd80; border-radius: 12px; padding: 22px; margin-bottom: 16px;">
@@ -796,7 +815,7 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                 </div>
                 """, unsafe_allow_html=True)
 
-                col_run_cam, col_chk_cam = st.columns(2)
+                col_run_cam, col_switch_cam = st.columns(2)
                 with col_run_cam:
                     if st.button("▶️ Launch Live Camera in Background", type="primary", use_container_width=True):
                         try:
@@ -807,15 +826,16 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                             st.rerun()
                         except Exception as e:
                             st.error(f"Failed to start camera process: {e}")
-                with col_chk_cam:
-                    if st.button("🔄 Connect / Check Live Stream Status", use_container_width=True):
+                with col_switch_cam:
+                    if st.button("📸 Switch to Direct Browser Camera", use_container_width=True):
+                        st.session_state.cam_input_mode = "📸 Mode 2: Browser Camera & Snapshot (Webcam Direct)"
                         st.rerun()
 
         # ----------------------------------------------------------------------
-        # MODE 2: CAPTURE PHOTO (BROWSER SNAPSHOT)
+        # MODE 2: BROWSER CAMERA & SNAPSHOT (WEBCAM DIRECT)
         # ----------------------------------------------------------------------
-        elif st.session_state.cam_input_mode == "📸 Mode 2: Capture Photo (Browser Camera)":
-            snap_file = st.camera_input("Point camera at waste items and click Take Photo:", key="browser_mode_snap")
+        elif st.session_state.cam_input_mode == "📸 Mode 2: Browser Camera & Snapshot (Webcam Direct)":
+            snap_file = st.camera_input("Point camera at waste items (bottles, packaging, cans, paper) and click Take Photo:", key="browser_mode_snap")
             if snap_file is not None:
                 pil_snap = Image.open(snap_file).convert("RGB")
                 st.session_state.last_raw_image = pil_snap
@@ -833,6 +853,54 @@ elif selected_tab == "🎯 Live Detection & Sorting":
                     )
                 else:
                     video_display_slot.image(pil_snap, caption="Photo captured — No prominent waste item identified.", use_container_width=True)
+
+            elif st.session_state.last_raw_image is not None and st.session_state.last_detection_result is not None:
+                det_res = st.session_state.last_detection_result
+                annotated = detector.draw_overlays(st.session_state.last_raw_image, det_res)
+                video_display_slot.image(
+                    annotated,
+                    caption=f"Localized {det_res.total_objects} item(s) • Closest: {det_res.dominant_class.upper() if det_res.dominant_class else 'N/A'} • Bin: {det_res.dominant_bin}",
+                    use_container_width=True
+                )
+
+            st.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
+            st.markdown("##### ⚡ Instant Camera Testing (Quick Demos)")
+            st.caption("Click any item below to simulate a real-time camera capture with instant localization and bin suggestion:")
+            col_demo1, col_demo2, col_demo3 = st.columns(3)
+            with col_demo1:
+                if st.button("🧴 Test Plastic Bottle", use_container_width=True):
+                    p_path = root_dir / "data" / "live_stream" / "crops" / "crop_5.jpg"
+                    if not p_path.exists():
+                        p_path = root_dir / "tests" / "fixtures" / "sample_waste.jpg"
+                    demo_img = Image.open(p_path).convert("RGB")
+                    st.session_state.last_raw_image = demo_img
+                    det_res = detector.detect_and_classify(demo_img)
+                    st.session_state.last_detection_result = det_res
+                    active_tracks = st.session_state.session_tracker.update(det_res.objects, full_image=demo_img)
+                    st.session_state.session_unique_objects = list(st.session_state.session_tracker.session_all_tracks.values())
+                    st.rerun()
+            with col_demo2:
+                if st.button("🍾 Test Glass Container", use_container_width=True):
+                    p_path = root_dir / "tests" / "fixtures" / "sample_waste.jpg"
+                    demo_img = Image.open(p_path).convert("RGB")
+                    st.session_state.last_raw_image = demo_img
+                    det_res = detector.detect_and_classify(demo_img)
+                    st.session_state.last_detection_result = det_res
+                    active_tracks = st.session_state.session_tracker.update(det_res.objects, full_image=demo_img)
+                    st.session_state.session_unique_objects = list(st.session_state.session_tracker.session_all_tracks.values())
+                    st.rerun()
+            with col_demo3:
+                if st.button("📚 Test Paper / Books", use_container_width=True):
+                    p_path = root_dir / "data" / "live_stream" / "crops" / "crop_4.jpg"
+                    if not p_path.exists():
+                        p_path = root_dir / "tests" / "fixtures" / "sample_waste.jpg"
+                    demo_img = Image.open(p_path).convert("RGB")
+                    st.session_state.last_raw_image = demo_img
+                    det_res = detector.detect_and_classify(demo_img)
+                    st.session_state.last_detection_result = det_res
+                    active_tracks = st.session_state.session_tracker.update(det_res.objects, full_image=demo_img)
+                    st.session_state.session_unique_objects = list(st.session_state.session_tracker.session_all_tracks.values())
+                    st.rerun()
 
         # ----------------------------------------------------------------------
         # MODE 3: UPLOAD MULTIPLE IMAGES (BATCH INSPECTION)
@@ -1423,7 +1491,7 @@ elif selected_tab == "👥 Human Review & Active Learning":
                             pass
 
                     st.session_state.retraining_comparison = None
-                    st.session_state.selected_nav = "🚢 Deployment & CI/CD Status"
+                    set_nav_page("🚢 Deployment & CI/CD Status")
                     st.rerun()
                 except Exception as e:
                     st.error(f"Promotion failed: {e}")
@@ -1467,7 +1535,7 @@ elif selected_tab == "👥 Human Review & Active Learning":
                                 pass
 
                         st.session_state.retraining_comparison = None
-                        st.session_state.selected_nav = "🚢 Deployment & CI/CD Status"
+                        set_nav_page("🚢 Deployment & CI/CD Status")
                         st.rerun()
                     except Exception as e:
                         st.error(f"Promotion failed: {e}")
