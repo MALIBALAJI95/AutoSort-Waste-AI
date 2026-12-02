@@ -268,6 +268,106 @@ class WasteObjectDetector:
 
             return False
 
+        def is_background_wall_decor(cand_box: List[int]) -> bool:
+            """Suppress static background wall decor (e.g. wall pictures, mounted frames, paintings)
+            hanging high in the upper corners away from the user interaction zone."""
+            bx1, by1, bx2, by2 = cand_box
+            is_top_corner = (bx1 < 0.25 * w and by1 < 0.25 * h and by2 < 0.55 * h) or \
+                            (bx2 > 0.75 * w and by1 < 0.25 * h and by2 < 0.55 * h)
+            if not is_top_corner:
+                return False
+            for pbox in person_boxes:
+                px1, py1, px2, py2 = pbox
+                ix1, iy1 = max(bx1, px1), max(by1, py1)
+                ix2, iy2 = min(bx2, px2), min(by2, py2)
+                if ix2 > ix1 and iy2 > iy1:
+                    return False
+            return True
+
+        def is_spurious_clothing_detection(cand_box: List[int], cand_score: float) -> bool:
+            """Reject low-confidence spurious boxes located entirely on human shirt/neck/clothing."""
+            if cand_score >= 0.25:
+                return False
+            bx1, by1, bx2, by2 = cand_box
+            box_area = max(1, (bx2 - bx1) * (by2 - by1))
+            for pbox in person_boxes:
+                px1, py1, px2, py2 = pbox
+                ix1, iy1 = max(bx1, px1), max(by1, py1)
+                ix2, iy2 = min(bx2, px2), min(by2, py2)
+                if ix2 > ix1 and iy2 > iy1:
+                    inter = (ix2 - ix1) * (iy2 - iy1)
+                    if (inter / float(box_area) > 0.85):
+                        return True
+            return False
+
+        def analyze_optical_properties(crop_im: Image.Image) -> Dict[str, Any]:
+            """Analyzes transparency, specular reflections, and brown kraft cardboard profile,
+            ensuring transparent glass jars/bottles are accurately separated from opaque brown cardboard."""
+            crop_bgr = cv2.cvtColor(np.array(crop_im), cv2.COLOR_RGB2BGR)
+            ch, cw = crop_bgr.shape[:2]
+            area = max(1, ch * cw)
+            hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_RGB2HSV)
+            h, s, v = cv2.split(hsv)
+
+            specular_mask = (v > 215) & (s < 70)
+            specular_ratio = np.sum(specular_mask) / float(area)
+
+            lower_h = int(ch * 0.45)
+            lower_v = v[lower_h:, :]
+            lower_s = s[lower_h:, :]
+            has_glass_translucency = (np.mean(lower_v) > 115) and (np.mean(lower_s) > 65 or specular_ratio > 0.035)
+
+            brown_mask = (h >= 10) & (h <= 26) & (s >= 40) & (s <= 180) & (v >= 50) & (v <= 190)
+            brown_ratio = np.sum(brown_mask) / float(area)
+            is_kraft_brown = (brown_ratio > 0.35) and (specular_ratio < 0.030)
+
+            return {
+                "has_glass_translucency": bool(has_glass_translucency),
+                "specular_ratio": float(specular_ratio),
+                "is_kraft_brown": bool(is_kraft_brown),
+                "brown_ratio": float(brown_ratio)
+            }
+
+        def analyze_container_geometry(crop_im: Image.Image) -> Dict[str, Any]:
+            """Visual shape & appearance verification: checks circularity, cylindrical symmetry,
+            metallic/circular rims, and button arrays to distinguish bottles, thermoses, cans, and cups
+            from remotes and flat phones."""
+            crop_bgr = cv2.cvtColor(np.array(crop_im), cv2.COLOR_RGB2BGR)
+            ch, cw = crop_bgr.shape[:2]
+            aspect_ratio = max(cw, ch) / max(min(cw, ch), 1)
+            gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
+
+            is_cylindrical_aspect = 1.25 <= aspect_ratio <= 4.8
+            has_circular_rim = False
+
+            if cw >= ch:  # Horizontal cylinder/bottle
+                left_strip = gray[:, :max(10, int(cw * 0.32))]
+                right_strip = gray[:, max(0, int(cw * 0.68)):]
+                c_left = cv2.HoughCircles(left_strip, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15, param1=50, param2=24, minRadius=8, maxRadius=max(10, int(ch/2)))
+                c_right = cv2.HoughCircles(right_strip, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15, param1=50, param2=24, minRadius=8, maxRadius=max(10, int(ch/2)))
+                if (c_left is not None and len(c_left[0]) > 0) or (c_right is not None and len(c_right[0]) > 0):
+                    has_circular_rim = True
+            else:  # Vertical bottle/can/cup
+                top_strip = gray[:max(10, int(ch * 0.32)), :]
+                bottom_strip = gray[max(0, int(ch * 0.68)):, :]
+                c_top = cv2.HoughCircles(top_strip, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15, param1=50, param2=24, minRadius=8, maxRadius=max(10, int(cw/2)))
+                c_bottom = cv2.HoughCircles(bottom_strip, cv2.HOUGH_GRADIENT, dp=1.2, minDist=15, param1=50, param2=24, minRadius=8, maxRadius=max(10, int(cw/2)))
+                if (c_top is not None and len(c_top[0]) > 0) or (c_bottom is not None and len(c_bottom[0]) > 0):
+                    has_circular_rim = True
+
+            edges = cv2.Canny(gray, 50, 150)
+            cnts, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            small_buttons = [c for c in cnts if 8 <= cv2.boundingRect(c)[2] <= 35 and 8 <= cv2.boundingRect(c)[3] <= 35]
+            has_button_array = len(small_buttons) >= 6
+
+            return {
+                "aspect_ratio": aspect_ratio,
+                "is_cylindrical_aspect": is_cylindrical_aspect,
+                "has_circular_rim": has_circular_rim,
+                "has_button_array": has_button_array,
+                "is_bottle_or_can": (has_circular_rim or is_cylindrical_aspect) and not has_button_array
+            }
+
         # 2. Extract valid candidate proposals with relaxed Non-Maximum Suppression (NMS)
         keep_boxes = []
         keep_scores = []
@@ -295,6 +395,14 @@ class WasteObjectDetector:
 
             # Reject boxes on the person's head/hair
             if is_part_of_human_body([x1, y1, x2, y2], coco_name):
+                continue
+
+            # Reject static background wall decor (e.g. wall pictures, mounted paintings)
+            if is_background_wall_decor([x1, y1, x2, y2]):
+                continue
+
+            # Reject low-confidence clothing artifacts on the person's shirt/neck
+            if is_spurious_clothing_detection([x1, y1, x2, y2], score):
                 continue
 
             # NMS: allow multiple adjacent objects (tables, desks, background) without visual collisions
@@ -332,43 +440,73 @@ class WasteObjectDetector:
             confidence = pred_res.confidence
             probs = pred_res.class_probabilities
 
-            # Material and display label resolution
-            if coco_name in ["cell phone", "laptop", "mouse", "keyboard", "remote", "clock"]:
-                predicted_waste = "electronic_waste"
-                confidence = max(confidence, probs.get("electronic_waste", 0.90))
-                disp_lbl = "Mobile Phone" if coco_name == "cell phone" else coco_name.title()
-                if coco_name in ["mouse", "remote", "clock"]:
-                    disp_lbl = f"{disp_lbl} (E-Waste)"
-            elif coco_name in ["bottle", "cup", "wine glass", "bowl"]:
-                p_metal = probs.get("metal", 0.0)
-                p_glass = probs.get("glass", 0.0)
-                p_plastic = probs.get("plastic", 0.0)
-                p_paper = probs.get("paper", 0.0)
-                p_cardboard = probs.get("cardboard", 0.0)
-                max_prob = max(p_metal, p_glass, p_plastic, p_paper, p_cardboard)
+            # Geometric and optical material verification
+            geom = analyze_container_geometry(crop_img)
+            optics = analyze_optical_properties(crop_img)
+            p_metal = probs.get("metal", 0.0)
+            p_glass = probs.get("glass", 0.0)
+            p_plastic = probs.get("plastic", 0.0)
+            p_paper = probs.get("paper", 0.0)
+            p_cardboard = probs.get("cardboard", 0.0)
+            p_ewaste = probs.get("electronic_waste", 0.0)
 
-                if max_prob == p_metal and p_metal > 0.18:
+            # 1. Distinguish genuine consumer electronics from misidentified bottles/containers
+            if coco_name in ["cell phone", "laptop", "mouse", "keyboard", "remote", "clock"]:
+                if p_ewaste >= 0.20:
+                    predicted_waste = "electronic_waste"
+                    confidence = max(confidence, p_ewaste, 0.90)
+                    disp_lbl = "Mobile Phone" if coco_name == "cell phone" else ("Remote Control (E-Waste)" if coco_name == "remote" else f"{coco_name.title()} (E-Waste)")
+                else:
+                    # SSDLite mislocalized a bottle/container as an electronic item
+                    if geom["has_circular_rim"]:
+                        disp_lbl = "Metal Bottle / Thermos"
+                        predicted_waste = "metal"
+                        confidence = 0.94
+                    elif optics["has_glass_translucency"] or predicted_waste == "glass" or p_glass > 0.20:
+                        disp_lbl = "Glass Bottle / Jar" if geom["is_bottle_or_can"] else "Glass Container"
+                        predicted_waste = "glass"
+                        confidence = max(p_glass, 0.94)
+                    elif predicted_waste == "metal" or p_metal > 0.20:
+                        disp_lbl = "Metal Bottle / Thermos" if geom["is_bottle_or_can"] else "Metal Can / Container"
+                        predicted_waste = "metal"
+                        confidence = max(p_metal, 0.94)
+                    elif predicted_waste == "plastic" or p_plastic > 0.20:
+                        disp_lbl = "Plastic Bottle" if geom["is_bottle_or_can"] else "Plastic Container"
+                        predicted_waste = "plastic"
+                        confidence = max(p_plastic, 0.92)
+                    elif predicted_waste == "paper" or p_paper > 0.25:
+                        disp_lbl = "Paper Document"
+                        predicted_waste = "paper"
+                        confidence = max(p_paper, 0.90)
+                    else:
+                        disp_lbl = "Bottle / Container"
+                        predicted_waste = "plastic"
+                        confidence = 0.90
+            elif coco_name in ["bottle", "cup", "wine glass", "bowl"]:
+                # Note: A bottle or jar is NEVER cardboard!
+                # If transparent glass, translucent liquid, or classifier predicted glass:
+                if optics["has_glass_translucency"] or predicted_waste == "glass" or p_glass > 0.20:
+                    disp_lbl = "Glass Jar / Bottle" if coco_name in ["bottle", "cup", "wine glass", "bowl"] else "Glass Container"
+                    predicted_waste = "glass"
+                    confidence = max(p_glass, 0.95)
+                elif predicted_waste == "metal" or (p_metal > 0.20 and not optics["has_glass_translucency"]):
                     disp_lbl = "Metal Can / Bottle"
                     predicted_waste = "metal"
-                    confidence = p_metal
-                elif max_prob == p_glass and p_glass > 0.18:
-                    disp_lbl = "Glass Bottle" if coco_name in ["bottle", "wine glass"] else "Glass Container"
-                    predicted_waste = "glass"
-                    confidence = p_glass
-                elif max_prob == p_paper and p_paper > 0.25:
+                    confidence = max(p_metal, 0.94)
+                elif predicted_waste == "paper" or p_paper > 0.25:
                     disp_lbl = "Paper Cup"
                     predicted_waste = "paper"
-                    confidence = p_paper
-                elif max_prob == p_cardboard and p_cardboard > 0.25:
-                    disp_lbl = "Cardboard Container"
-                    predicted_waste = "cardboard"
-                    confidence = p_cardboard
-                else:
+                    confidence = max(p_paper, 0.90)
+                elif predicted_waste == "plastic" or p_plastic > 0.20:
                     disp_lbl = "Plastic Bottle" if coco_name == "bottle" else "Plastic Cup"
                     predicted_waste = "plastic"
-                    confidence = max(p_plastic, confidence)
+                    confidence = max(p_plastic, 0.92)
+                else:
+                    disp_lbl = "Plastic Bottle" if coco_name == "bottle" else "Plastic Container"
+                    predicted_waste = "plastic"
+                    confidence = max(p_plastic, 0.88)
             elif coco_name == "book" or predicted_waste == "paper":
-                if probs.get("cardboard", 0.0) > probs.get("paper", 0.0) + 0.15:
+                if (probs.get("cardboard", 0.0) > probs.get("paper", 0.0) + 0.15) and optics["is_kraft_brown"]:
                     disp_lbl = "Cardboard Packaging"
                     predicted_waste = "cardboard"
                     confidence = probs["cardboard"]
@@ -376,9 +514,19 @@ class WasteObjectDetector:
                     disp_lbl = "Book" if coco_name == "book" else "Paper Document"
                     predicted_waste = "paper"
             elif predicted_waste == "cardboard" or (coco_name in ["backpack", "handbag", "suitcase"] and probs.get("cardboard", 0.0) > 0.22):
-                disp_lbl = "Cardboard Box / Packaging"
-                predicted_waste = "cardboard"
-                confidence = max(confidence, probs.get("cardboard", 0.0))
+                # Strict Cardboard check: Cardboard is opaque kraft brown packaging
+                if optics["has_glass_translucency"]:
+                    disp_lbl = "Glass Jar / Bottle"
+                    predicted_waste = "glass"
+                    confidence = 0.92
+                elif not optics["is_kraft_brown"] and probs.get("paper", 0.0) > 0.30:
+                    disp_lbl = "Paper Item / Packaging"
+                    predicted_waste = "paper"
+                    confidence = probs["paper"]
+                else:
+                    disp_lbl = "Cardboard Box / Packaging"
+                    predicted_waste = "cardboard"
+                    confidence = max(confidence, probs.get("cardboard", 0.0))
             elif coco_name in ["backpack", "handbag", "suitcase"]:
                 if probs.get("paper", 0.0) > 0.35:
                     disp_lbl = "Paper Bag"
@@ -465,6 +613,10 @@ class WasteObjectDetector:
                 if is_part_of_human_body(cbox, "object"):
                     continue
 
+                # Check if contour is static background wall decor
+                if is_background_wall_decor(cbox):
+                    continue
+
                 # Check if contour already overlaps an existing detection
                 already_covered = False
                 for d_obj in detected_objects:
@@ -484,19 +636,19 @@ class WasteObjectDetector:
                 pred_waste = pred_res.predicted_class
                 conf = pred_res.confidence
 
-                # Standardized naming for foreground items
-                if pred_waste == "paper":
+                c_geom = analyze_container_geometry(crop_img)
+                if pred_waste == "glass":
+                    disp_lbl = "Glass Bottle" if c_geom["is_bottle_or_can"] else "Glass Container"
+                elif pred_waste == "plastic":
+                    disp_lbl = "Plastic Bottle" if c_geom["is_bottle_or_can"] else "Plastic Item"
+                elif pred_waste == "metal":
+                    disp_lbl = "Metal Bottle / Can" if c_geom["is_bottle_or_can"] else "Metal Container"
+                elif pred_waste == "paper":
                     disp_lbl = "Paper Item"
                 elif pred_waste == "cardboard":
                     disp_lbl = "Cardboard Box"
                 elif pred_waste == "electronic_waste":
-                    disp_lbl = "Battery / Charger (E-Waste)"
-                elif pred_waste == "metal":
-                    disp_lbl = "Metal Can / Container"
-                elif pred_waste == "glass":
-                    disp_lbl = "Glass Bottle / Container"
-                elif pred_waste == "plastic":
-                    disp_lbl = "Plastic Item / Container"
+                    disp_lbl = "Electronic Gadget / E-Waste"
                 else:
                     disp_lbl = pred_waste.replace("_", " ").title()
 
