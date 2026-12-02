@@ -26,14 +26,14 @@ config = get_config()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting EdgeLoop FastAPI Service...")
+    logger.info("Starting AutoSort AI (EdgeLoop) FastAPI Service...")
     yield
-    logger.info("Stopping EdgeLoop FastAPI Service...")
+    logger.info("Stopping AutoSort AI (EdgeLoop) FastAPI Service...")
 
 
 app = FastAPI(
-    title=config.get("project.name", "EdgeLoop"),
-    description="Drift-Aware Edge-to-Cloud Machine Learning System for Waste Classification",
+    title=config.get("project.name", "AutoSort AI"),
+    description="Automated Waste Sorting System — Drift-Aware Edge-to-Cloud MLOps API",
     version=config.get("project.version", "1.0.0"),
     docs_url="/docs",
     redoc_url="/redoc",

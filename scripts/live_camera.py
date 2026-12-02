@@ -37,7 +37,7 @@ def main():
     args = parser.parse_args()
 
     print("=================================================================")
-    print("♻️  EdgeLoop Live AI Edge Camera (Widescreen HD 1280x720)")
+    print("♻️  AutoSort AI — Live Automated Waste Sorting Camera (HD 1280x720)")
     print("=================================================================")
     print(f"Connecting to Camera ID: {args.camera_id}...")
 
@@ -235,7 +235,7 @@ def main():
 
             if not args.no_gui:
                 try:
-                    cv2.imshow("EdgeLoop — Live AI Waste Sorter (Widescreen HD)", bgr_display)
+                    cv2.imshow("AutoSort AI — Automated Waste Sorting Camera (Widescreen HD)", bgr_display)
                     key = cv2.waitKey(1) & 0xFF
                     if key == ord("q") or key == 27:
                         break
@@ -290,7 +290,7 @@ def main():
                 json.dump({"active": False, "timestamp": time.time()}, f)
         except Exception:
             pass
-        print("Camera released. EdgeLoop feed stopped.")
+        print("Camera released. AutoSort AI feed stopped.")
 
 
 if __name__ == "__main__":

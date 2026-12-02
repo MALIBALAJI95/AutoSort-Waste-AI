@@ -18,7 +18,7 @@ def health_check():
 
     return {
         "status": "healthy",
-        "project": config.get("project.name", "EdgeLoop"),
+        "project": config.get("project.name", "AutoSort AI"),
         "version": config.get("project.version", "1.0.0"),
         "database": "connected" if db.db_path.exists() else "uninitialized",
         "champion_model": champ.version if champ else "none",

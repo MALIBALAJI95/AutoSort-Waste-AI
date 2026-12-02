@@ -18,7 +18,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 
 def main():
     print("=================================================================")
-    print("♻️  EdgeLoop — Self-Adaptive Edge AI for Waste Sorting")
+    print("♻️  AutoSort AI — Automated Waste Sorting System")
     print("=================================================================")
     os.chdir(ROOT_DIR)
 
@@ -64,7 +64,7 @@ def main():
         pass
 
     # 3. Start Streamlit Dashboard
-    print("🚀 Launching EdgeLoop Streamlit Dashboard...")
+    print("🚀 Launching AutoSort AI Streamlit Dashboard...")
     dash_cmd = [
         python_bin, "-m", "streamlit", "run",
         "dashboard/app.py",

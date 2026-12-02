@@ -1,4 +1,4 @@
-# ♻️ EdgeLoop: Self-Adaptive Edge AI for Intelligent Waste Detection & Sorting
+# ♻️ AutoSort AI: Automated Waste Sorting System
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -8,9 +8,9 @@
 [![Tests](https://img.shields.io/badge/Pytest-45%20Passing-success?logo=pytest&logoColor=white)](https://github.com/MALIBALAJI95/EdgeLoop/actions)
 [![CI/CD](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](https://github.com/MALIBALAJI95/EdgeLoop/actions)
 
-**EdgeLoop** is an open-source, end-to-end edge AI and active-learning MLOps system for automated waste sorting facilities, reverse vending machines (RVMs), and smart recycling kiosks.
+**AutoSort AI** (powered by the **EdgeLoop** edge-to-cloud engine) is an open-source, automated waste sorting system for recycling facilities, reverse vending machines (RVMs), and smart sorting kiosks.
 
-Built with **PyTorch (`SSDLite320` + `MobileNetV2`)**, **OpenCV**, **FastAPI**, **Streamlit**, and **SQLite WAL**, EdgeLoop combines real-time multi-object localization, optical & geometric material disambiguation, spatial IoU tracking, drift detection, human-in-the-loop active retraining, and statistical champion/challenger model governance in one self-contained stack.
+Built with **PyTorch (`SSDLite320` + `MobileNetV2`)**, **OpenCV**, **FastAPI**, **Streamlit**, and **SQLite WAL**, it combines real-time multi-object localization, optical & geometric material disambiguation, spatial IoU tracking, drift detection, human-in-the-loop active retraining, and statistical champion/challenger model governance in one self-contained stack.
 
 ---
 
@@ -136,7 +136,7 @@ pytest tests/ -v
 bash scripts/smoke_test.sh
 ```
 
-### 3. Run EdgeLoop (Recommended One-Command Launcher)
+### 3. Run AutoSort AI (Recommended One-Command Launcher)
 Start both the **FastAPI Backend** (`http://127.0.0.1:8000`) and the **Streamlit Dashboard** (`http://localhost:8501`) with a single command:
 
 ```bash
@@ -195,8 +195,9 @@ Interactive docs are available at `http://127.0.0.1:8000/docs`:
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/health` | Liveness health probe (`200 OK`) |
-| `GET` | `/ready` | Readiness probe verifying loaded champion model weights |
-| `POST` | `/infer` | Run material inference on an uploaded image or local file path |
+| `GET` | `/readiness` | Readiness probe verifying loaded champion model weights |
+| `POST` | `/infer` | Run material inference on an uploaded image |
+| `POST` | `/infer/path` | Run material inference on a local image file path |
 | `GET` | `/history` | Retrieve recent logged inferences and confidence/entropy telemetry |
 | `GET` | `/drift/status` | View Kolmogorov-Smirnov sensor drift status across image features |
 | `GET` | `/registry/models` | List baseline, candidate, and champion checkpoints in the registry |

@@ -7,7 +7,7 @@
 set -euo pipefail
 
 echo "================================================================="
-echo "♻️  Starting EdgeLoop Comprehensive System Smoke Test"
+echo "♻️  Starting AutoSort AI Comprehensive System Smoke Test"
 echo "================================================================="
 
 # Locate Python binary

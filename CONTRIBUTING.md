@@ -1,6 +1,6 @@
-# Contributing to EdgeLoop
+# Contributing to AutoSort AI (EdgeLoop Engine)
 
-Thank you for contributing to **EdgeLoop**! We welcome bug reports, detection improvements, documentation updates, and new hardware deployment recipes.
+Thank you for contributing to **AutoSort AI**! We welcome bug reports, detection improvements, documentation updates, and new hardware deployment recipes.
 
 ---
 

@@ -53,7 +53,7 @@ logger = logging.getLogger("edgeloop.dashboard")
 
 # Streamlit Page Configuration
 st.set_page_config(
-    page_title="EdgeLoop — Self-Adaptive Edge AI Waste Sorter",
+    page_title="AutoSort AI — Automated Waste Sorting System",
     page_icon="♻️",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -415,8 +415,8 @@ with db.get_connection() as conn:
 st.markdown(f"""
 <div class="top-header">
     <div style="font-size: 20px; font-weight: 700; color: #58a6ff; display: flex; align-items: center; gap: 8px;">
-        <span>♻️ EdgeLoop</span>
-        <span style="font-size: 13px; font-weight: 400; color: #8b949e;">| Self-Adaptive Edge AI for Waste Sorting</span>
+        <span>♻️ AutoSort AI</span>
+        <span style="font-size: 13px; font-weight: 400; color: #8b949e;">| Automated Waste Sorting System</span>
     </div>
     <div style="font-size: 13px; color: #8b949e; display: flex; align-items: center; gap: 14px;">
         <span><strong style="color: #3fb950;">● CHAMPION:</strong> {champ_ver} (F1: {champ_f1})</span>
@@ -467,9 +467,9 @@ st.sidebar.markdown(f"""
 # TAB 1: OVERVIEW & QUICKSTART
 # ==============================================================================
 if selected_tab == "🚀 Overview & Quickstart":
-    st.header("🚀 EdgeLoop System Overview & Presentation Tour")
+    st.header("🚀 AutoSort AI — Automated Waste Sorting System")
     st.write(
-        "A complete, self-adaptive edge artificial intelligence pipeline designed for automated waste sorting facilities, "
+        "An open-source, self-adaptive edge artificial intelligence pipeline designed for automated waste sorting facilities, "
         "smart recycling kiosks, and reverse vending machines."
     )
 
@@ -490,7 +490,7 @@ if selected_tab == "🚀 Overview & Quickstart":
 
         st.markdown("""
         <div class="pres-card">
-            <h4>💡 The EdgeLoop Solution</h4>
+            <h4>💡 The AutoSort AI Solution</h4>
             <div style="font-size: 13px; color: #c9d1d9; line-height: 1.6;">
                 • <strong>Two-Stage Edge Architecture:</strong> PyTorch SSDLite320 localizes bounding boxes + MobileNetV2 classifies materials.<br>
                 • <strong>Spatial De-duplication:</strong> Bounding box tracking ensures each physical item is counted <strong>only once</strong> while in view.<br>
@@ -1730,7 +1730,7 @@ elif selected_tab == "📊 Model Performance":
     st.markdown("""
     > [!IMPORTANT]
     > **Model Governance Acceptance Rule**:
-    > Under EdgeLoop governance, the baseline model remains the permanent active champion until an evaluated candidate achieves **Macro-F1 improvement (≥ +0.001)** and **no sensitive trash regression (> -0.02)** on the protected 506-image holdout set.
+    > Under AutoSort AI governance, the baseline model remains the permanent active champion until an evaluated candidate achieves **Macro-F1 improvement (≥ +0.001)** and **no sensitive trash regression (> -0.02)** on the protected 506-image holdout set.
     """)
     cand_file = root_dir / "research" / "edgeloop" / "retraining_candidate_comparison.csv"
     if cand_file.exists():
@@ -1744,7 +1744,7 @@ elif selected_tab == "📊 Model Performance":
 elif selected_tab == "🚢 Deployment & CI/CD Status":
     st.header("🚢 Deployment, CI/CD Pipeline & API Monitoring")
     st.write(
-        "Live status of the EdgeLoop production deployment, automated GitHub Actions CI/CD workflows, "
+        "Live status of the AutoSort AI production deployment, automated GitHub Actions CI/CD workflows, "
         "and FastAPI REST endpoints."
     )
 

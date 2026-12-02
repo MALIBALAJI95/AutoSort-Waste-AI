@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "edgeloop"
 version = "1.0.0"
-description = "Self-Adaptive Edge AI & Active-Learning MLOps System for Intelligent Waste Detection and Sorting"
+description = "AutoSort AI — Automated Waste Sorting System (Self-Adaptive Edge AI & Active-Learning MLOps)"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 authors = [
-    { name = "EdgeLoop Contributors" }
+    { name = "AutoSort AI Contributors" }
 ]
 dependencies = [
     "torch>=2.2.0",

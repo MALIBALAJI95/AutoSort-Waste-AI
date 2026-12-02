@@ -10,7 +10,7 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
 echo "================================================================="
-echo "♻️  EdgeLoop — Self-Adaptive Edge AI for Waste Sorting"
+echo "♻️  AutoSort AI — Automated Waste Sorting System"
 echo "================================================================="
 echo "Working Directory: $PROJECT_ROOT"
 
