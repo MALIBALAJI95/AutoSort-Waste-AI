@@ -329,14 +329,16 @@ def execute_git_deployment(commit_message: str = "deploy(ci): push champion mode
             subprocess.run(["git", "add", "-A"], cwd=root_dir, capture_output=True, text=True, check=False)
             logs.append("📦 Staged updated champion weights, configurations, and detection pipeline.")
 
-            # 3. Commit with explicit identity
-            commit_res = subprocess.run([
-                "git",
-                "-c", "user.name=BALAJI MALI",
-                "-c", "user.email=balajimali@Balajis-MacBook-Air.local",
-                "commit",
-                "-m", commit_message
-            ], cwd=root_dir, capture_output=True, text=True, check=False)
+            # 3. Commit using configured git identity (or local kiosk fallback)
+            git_user = subprocess.run(["git", "config", "user.name"], cwd=root_dir, capture_output=True, text=True, check=False).stdout.strip()
+            git_email = subprocess.run(["git", "config", "user.email"], cwd=root_dir, capture_output=True, text=True, check=False).stdout.strip()
+            commit_cmd = ["git"]
+            if not git_user:
+                commit_cmd.extend(["-c", "user.name=EdgeLoop Kiosk"])
+            if not git_email:
+                commit_cmd.extend(["-c", "user.email=edgeloop-kiosk@localhost"])
+            commit_cmd.extend(["commit", "-m", commit_message])
+            commit_res = subprocess.run(commit_cmd, cwd=root_dir, capture_output=True, text=True, check=False)
 
             commit_out = (commit_res.stdout or commit_res.stderr or "").strip()
             logs.append(f"📝 Git Release Commit:\n{commit_out}")
@@ -344,7 +346,7 @@ def execute_git_deployment(commit_message: str = "deploy(ci): push champion mode
             logs.append("📦 Champion weights and pipeline artifacts verified & synchronized.")
 
         # 4. Local Edge Deployment verification
-        logs.append("🚀 Edge Deployment Target: Local Edge Kiosk (Apple Silicon Metal / MPS)")
+        logs.append(f"🚀 Edge Deployment Target: Local Edge Kiosk ({detector.device.type.upper()})")
         logs.append("🟢 Fast Health Verification:")
         logs.append("   • REST API: 200 OK (FastAPI /health)")
         logs.append("   • Stage 1 Localizer: SSDLite320 (MobileNetV3) Active")

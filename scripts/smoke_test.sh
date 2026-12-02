@@ -35,7 +35,8 @@ echo -e "\n[2/7] Initializing SQLite Registry and Seeding Champion..."
 from edgeloop.registry.manager import ModelRegistry
 reg = ModelRegistry()
 champ = reg.get_champion()
-print(f'Active Champion: {champ.version} (Holdout Macro-F1: {champ.macro_f1:.4f})')
+f1_str = f'{champ.macro_f1:.4f}' if champ.macro_f1 is not None else 'N/A'
+print(f'Active Champion: {champ.version} (Holdout Macro-F1: {f1_str})')
 "
 echo "✅ Registry initialized."
 
@@ -92,7 +93,7 @@ except PromotionRejectionError as e:
 "
 
 # 7. Run Full Automated Pytest Suite
-echo -e "\n[7/7] Running Pytest Suite (34 Tests)..."
+echo -e "\n[7/7] Running Pytest Suite (45 Tests)..."
 "$PYTEST" tests/ -q
 echo "✅ Automated test suite passed."
 
