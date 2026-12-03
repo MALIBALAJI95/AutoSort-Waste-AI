@@ -208,7 +208,7 @@ def main():
 
             # Left: App title and live tracking count
             obj_count = len(current_objects)
-            cv2.putText(bgr_display, f"EDGELOOP LIVE AI | {obj_count} ITEM(S) IN VIEW", (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (88, 166, 255), 2, cv2.LINE_AA)
+            cv2.putText(bgr_display, f"AUTOSORT AI | {obj_count} ITEM(S) IN VIEW", (14, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (88, 166, 255), 2, cv2.LINE_AA)
 
             # Center: Current Dominant Class & Bin
             if result.dominant_class:
